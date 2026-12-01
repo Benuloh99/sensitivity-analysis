@@ -275,15 +275,28 @@ print(f'First row: X = {X_first:.3f}, T = {T_first:.1f} K')
 
 # %%
 def run_model(sample):
-    """Return one conversion and reactor temperature per row."""
-    # Loop over the rows, call the model, and collect its two outputs.
-    # Return the two collections as NumPy arrays.
+    """Return one conversion and reactor temperature per row, preserving row order."""
+    conversions, temperatures = [], []
+    for row in sample:
+        conversion, temperature = cstr_steady_state(*row)
+        conversions.append(conversion)
+        temperatures.append(temperature)
+    return np.asarray(conversions), np.asarray(temperatures)
 
-
-# Test the first five rows and time the first 1000 here.
+five_X, five_T = run_model(test_sample[:5])
+assert five_X.shape == five_T.shape == (5,)
+assert np.allclose([five_X[0], five_T[0]], [X_first, T_first])
+print('First five conversions:', five_X)
+print('First five reactor temperatures (K):', five_T)
+start = time.perf_counter()
+timed_X, timed_T = run_model(test_sample[:1000])
+elapsed = time.perf_counter() - start
+print(f'1000 runs: {elapsed:.4f} s')
+print(f'Estimated 10,000 runs: {elapsed * 10:.3f} s; 100,000 runs: {elapsed * 100:.3f} s')
+task_results.update(timing_seconds=elapsed, first_X=float(X_first), first_T=float(T_first))
 
 # %% [markdown]
-# **Answer:**
+# **Answer:** Both test arrays contain five values and their first pair matches the direct model call (X = 0.9032, T = 377.58 K). The first 1000 rows took 0.1771 s, giving approximate estimates of 1.771 s for 10,000 and 17.707 s for 100,000 runs by multiplying the measured time by 10 and 100; this assumes comparable cost per run and excludes sampling and analysis overhead.
 
 # %% [markdown]
 # **(b) Local sensitivity.** At the base case, compute the normalised local sensitivity
@@ -303,9 +316,23 @@ def run_model(sample):
 # this measure? What does it say about `T_cool`?
 
 # %%
+delta = 0.01
+local = {}
+for name in problem['names']:
+    plus, minus = base.copy(), base.copy()
+    plus[name] *= 1 + delta
+    minus[name] *= 1 - delta
+    X_plus, _ = cstr_steady_state(**plus)
+    X_minus, _ = cstr_steady_state(**minus)
+    local[name] = (np.log(X_plus) - np.log(X_minus)) / (2 * delta)
+local_order = sorted(local, key=lambda name: abs(local[name]), reverse=True)
+print(f'{"Input":<12} {"Local sensitivity":>18}')
+for name in local_order:
+    print(f'{name:<12} {local[name]:18.6f}')
+task_results['local'] = {name: float(local[name]) for name in local_order}
 
 # %% [markdown]
-# **Answer:**
+# **Answer:** The largest absolute local sensitivities are Ea (-3.529), dH (2.934), and log10_A (2.838). T_cool has local sensitivity 0.258, so its conversion response is small near this base case, which lies close to the top of the coolant-temperature conversion curve; this local result does not imply it is unimportant over its whole range.
 
 # %% [markdown]
 # ## Task 3. Morris screening
