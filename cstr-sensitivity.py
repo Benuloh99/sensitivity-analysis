@@ -296,7 +296,7 @@ print(f'Estimated 10,000 runs: {elapsed * 10:.3f} s; 100,000 runs: {elapsed * 10
 task_results.update(timing_seconds=elapsed, first_X=float(X_first), first_T=float(T_first))
 
 # %% [markdown]
-# **Answer:** Both test arrays contain five values and their first pair matches the direct model call (X = 0.9032, T = 377.58 K). The first 1000 rows took 0.1771 s, giving approximate estimates of 1.771 s for 10,000 and 17.707 s for 100,000 runs by multiplying the measured time by 10 and 100; this assumes comparable cost per run and excludes sampling and analysis overhead.
+# **Answer:** Both test arrays contain five values and their first pair matches the direct model call (X = 0.9032, T = 377.58 K). The first 1000 rows took 0.1843 s, giving approximate estimates of 1.843 s for 10,000 and 18.431 s for 100,000 runs by multiplying the measured time by 10 and 100; this assumes comparable cost per run and excludes sampling and analysis overhead.
 
 # %% [markdown]
 # **(b) Local sensitivity.** At the base case, compute the normalised local sensitivity
@@ -354,11 +354,26 @@ from SALib.sample import morris as morris_sample
 from SALib.analyze import morris as morris_analyze
 from SALib.plotting import morris as morris_plot
 
-# your code here
-
+morris_X = morris_sample.sample(problem, 100, num_levels=4, seed=2026)
+morris_Y, morris_T = run_model(morris_X)
+Mi = morris_analyze.analyze(problem, morris_X, morris_Y, num_levels=4, seed=2026)
+print(f'Morris sample: {len(morris_X)} runs = 100 trajectories x (12 + 1)')
+morris_order = np.argsort(Mi['mu_star'])[::-1]
+print(f'{"Input":<12} {"mu":>10} {"mu_star":>10} {"sigma":>10}')
+for i in morris_order:
+    print(f"{problem['names'][i]:<12} {Mi['mu'][i]:10.5f} {Mi['mu_star'][i]:10.5f} {Mi['sigma'][i]:10.5f}")
+fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
+morris_plot.horizontal_bar_plot(axes[0], Mi, {})
+morris_plot.covariance_plot(axes[1], Mi, {})
+fig.tight_layout()
+plt.show()
+task_results['morris'] = {name: {key: float(Mi[key][i]) for key in ['mu', 'mu_star', 'sigma']}
+                          for i, name in enumerate(problem['names'])}
+task_results['morris_order'] = [problem['names'][i] for i in morris_order]
+task_results['sigma_gt_mu_star'] = [name for i, name in enumerate(problem['names']) if Mi['sigma'][i] > Mi['mu_star'][i]]
 
 # %% [markdown]
-# **Answer:**
+# **Answer:** Morris needs 1300 runs and ranks T_cool, T_feed, Ea, log10_A, tau highest by mu-star; the low-ranked inputs C_feed, area, rho_cp, W_stir are initial candidates for fixing, to be checked with total Sobol indices. Sigma exceeds mu-star for log10_A, Ea, dH, dS, tau, T_feed, T_cool, U, area, C_feed, rho_cp, W_stir, indicating effects that vary substantially across the ranges, consistent with nonlinear responses, interactions, or changes in the selected steady-state branch; Morris alone does not separate those causes.
 
 # %% [markdown]
 # ## Task 4. Sobol indices
