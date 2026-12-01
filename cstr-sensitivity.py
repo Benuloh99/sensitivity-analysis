@@ -296,7 +296,7 @@ print(f'Estimated 10,000 runs: {elapsed * 10:.3f} s; 100,000 runs: {elapsed * 10
 task_results.update(timing_seconds=elapsed, first_X=float(X_first), first_T=float(T_first))
 
 # %% [markdown]
-# **Answer:** Both test arrays contain five values and their first pair matches the direct model call (X = 0.9032, T = 377.58 K). The first 1000 rows took 0.1843 s, giving approximate estimates of 1.843 s for 10,000 and 18.431 s for 100,000 runs by multiplying the measured time by 10 and 100; this assumes comparable cost per run and excludes sampling and analysis overhead.
+# **Answer:** Both test arrays contain five values and their first pair matches the direct model call (X = 0.9032, T = 377.58 K). The first 1000 rows took 0.5819 s, giving approximate estimates of 5.819 s for 10,000 and 58.186 s for 100,000 runs by multiplying the measured time by 10 and 100; this assumes comparable cost per run and excludes sampling and analysis overhead.
 
 # %% [markdown]
 # **(b) Local sensitivity.** At the base case, compute the normalised local sensitivity
@@ -392,8 +392,19 @@ task_results['sigma_gt_mu_star'] = [name for i, name in enumerate(problem['names
 # %%
 from SALib.analyze import sobol as sobol_analyze
 
-# your code here
-
+sobol_X = sobol_sample.sample(problem, 1024, calc_second_order=True, seed=2026)
+sobol_Y, sobol_T = run_model(sobol_X)
+Si = sobol_analyze.analyze(problem, sobol_Y, calc_second_order=True, seed=2026)
+sobol_order = np.argsort(Si['ST'])[::-1]
+print(f'Sobol sample: {len(sobol_X)} runs = 1024 x (2 x 12 + 2)')
+print(f'{"Input":<12} {"S1":>9} {"ST":>9} {"95% half-width":>15} {"Approximate 95% ST interval":>30}')
+for i in sobol_order:
+    lo, hi = Si['ST'][i] - Si['ST_conf'][i], Si['ST'][i] + Si['ST_conf'][i]
+    print(f"{problem['names'][i]:<12} {Si['S1'][i]:9.5f} {Si['ST'][i]:9.5f} "
+          f"{Si['ST_conf'][i]:15.5f} [{lo:.5f}, {hi:.5f}]")
+task_results['sobol'] = {name: {key: float(Si[key][i]) for key in ['S1', 'ST', 'ST_conf']}
+                         for i, name in enumerate(problem['names'])}
+task_results['sobol_order'] = [problem['names'][i] for i in sobol_order]
 
 # %% [markdown]
 # **(b)** Answer in words:
@@ -408,9 +419,25 @@ from SALib.analyze import sobol as sobol_analyze
 #    What physical reason could make those two inputs interact?
 
 # %%
+gap_index = np.argmax(Si['ST'] - Si['S1'])
+i_upper, j_upper = np.triu_indices(problem['num_vars'], k=1)
+max_pair = np.nanargmax(Si['S2'][i_upper, j_upper])
+i, j = i_upper[max_pair], j_upper[max_pair]
+pair_S2, pair_conf = Si['S2'][i, j], Si['S2_conf'][i, j]
+print('Largest ST-S1 gap:', problem['names'][gap_index], Si['ST'][gap_index] - Si['S1'][gap_index])
+print(f"Largest S2 pair: {problem['names'][i]} and {problem['names'][j]}: "
+      f'{pair_S2:.5f} +/- {pair_conf:.5f}; '
+      f'interval [{pair_S2-pair_conf:.5f}, {pair_S2+pair_conf:.5f}]')
+task_results['largest_gap'] = problem['names'][gap_index]
+task_results['largest_gap_value'] = float(Si['ST'][gap_index] - Si['S1'][gap_index])
+task_results['largest_pair'] = [problem['names'][i], problem['names'][j]]
+task_results['largest_S2'] = float(pair_S2)
+task_results['largest_S2_conf'] = float(pair_conf)
 
 # %% [markdown]
-# **Answer:**
+# **Answer:** (1) The 26,624-run Sobol ranking by ST is T_cool, T_feed, Ea, log10_A, tau, dH, C_feed, U, area, dS, rho_cp, W_stir. Morris identifies the same main influential inputs and the weakest inputs with only 1300 runs, although intermediate rankings differ; it is adequate for screening rather than precise variance attribution. (2) T_cool has the largest ST-S1 gap (0.217), representing its participation in interactions rather than its isolated main effect.
+#
+# (3) T_cool is the clearest local/global disagreement: its normalized local sensitivity is only 0.258 near the broad conversion optimum, but its global total index is 0.465 because the full range spans cold kinetically limited conditions and strong nonlinear changes; local derivatives and variance indices also use different scaling. (4) The largest estimated second-order pair is dH and tau: S2 = 0.027 +/- 0.034, with interval [-0.007, 0.061] that includes zero, so this pair is not clearly resolved from zero at this sampling level. Physically, dH changes equilibrium and reaction heat release, while tau changes kinetic residence time and flow-related heat removal, so the conversion response to enthalpy can depend on residence time.
 
 # %% [markdown]
 # ## Task 5. Can we fix the least influential inputs?
