@@ -296,7 +296,7 @@ print(f'Estimated 10,000 runs: {elapsed * 10:.3f} s; 100,000 runs: {elapsed * 10
 task_results.update(timing_seconds=elapsed, first_X=float(X_first), first_T=float(T_first))
 
 # %% [markdown]
-# **Answer:** Both test arrays contain five values and their first pair matches the direct model call (X = 0.9032, T = 377.58 K). The first 1000 rows took 0.5819 s, giving approximate estimates of 5.819 s for 10,000 and 58.186 s for 100,000 runs by multiplying the measured time by 10 and 100; this assumes comparable cost per run and excludes sampling and analysis overhead.
+# **Answer:** Both test arrays contain five values and their first pair matches the direct model call (X = 0.9032, T = 377.58 K). The first 1000 rows took 0.1410 s, giving approximate estimates of 1.410 s for 10,000 and 14.105 s for 100,000 runs by multiplying the measured time by 10 and 100; this assumes comparable cost per run and excludes sampling and analysis overhead.
 
 # %% [markdown]
 # **(b) Local sensitivity.** At the base case, compute the normalised local sensitivity
@@ -461,9 +461,34 @@ task_results['largest_S2_conf'] = float(pair_conf)
 #    reduced model?
 
 # %%
+fixed_indices = np.flatnonzero(Si['ST'] < 0.03)
+fixed_names = [problem['names'][i] for i in fixed_indices]
+reduced = sobol_X.copy()
+for i in fixed_indices:
+    reduced[:, i] = base[problem['names'][i]]
+reduced_Y, reduced_T = run_model(reduced)
+agreement = 1 - np.sum((sobol_Y - reduced_Y)**2) / np.sum((sobol_Y - sobol_Y.mean())**2)
+rough_score = 1 - np.sum(Si['ST'][fixed_indices])
+worst = np.argmax(np.abs(sobol_Y - reduced_Y))
+max_difference = abs(sobol_Y[worst] - reduced_Y[worst])
+print('Inputs fixed using unrounded ST < 0.03:', fixed_names)
+print(f'Agreement score: {agreement:.6f}; 1-sum(ST_fixed): {rough_score:.6f}')
+print(f'Worst row {worst}: difference={max_difference:.6f}; '
+      f'full X={sobol_Y[worst]:.6f}; reduced X={reduced_Y[worst]:.6f}')
+print('Full row inputs:', dict(zip(problem['names'], sobol_X[worst])))
+fig, ax = plt.subplots(figsize=(5, 4))
+ax.scatter(sobol_Y, reduced_Y, s=3, alpha=0.25, rasterized=True)
+ax.plot([0, 1], [0, 1], color='black', linestyle='--', label='Exact agreement')
+ax.set(xlabel='Full model conversion', ylabel='Reduced model conversion', xlim=(0, 1), ylim=(0, 1))
+ax.legend()
+fig.tight_layout()
+plt.show()
+task_results.update(fixed_names=fixed_names, agreement_score=float(agreement), rough_score=float(rough_score),
+                    max_difference=float(max_difference), worst_row=int(worst),
+                    worst_full=float(sobol_Y[worst]), worst_reduced=float(reduced_Y[worst]))
 
 # %% [markdown]
-# **Answer:**
+# **Answer:** Fixing dS, U, area, rho_cp, W_stir gives an agreement score of 0.9172, compared with the rough check 1-sum(ST_fixed) = 0.9099; they need not coincide because fixing inputs at their base values is not averaging over them, and interaction terms can be counted in more than one total index. The worst row (13395) differs by 0.7934 (79.34 conversion percentage points), with full X = 0.0333 and reduced X = 0.8267, so I would use the reduced model for broad screening within these ranges but verify the full model near ignition/extinction or whenever individual-case conversion accuracy matters.
 
 # %% [markdown]
 # ## Task 6. What should you measure better? It depends how you run the reactor
