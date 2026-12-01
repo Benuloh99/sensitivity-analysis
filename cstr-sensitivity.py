@@ -60,6 +60,8 @@
 #   together and push. Before your final commit, use **Restart & Run All** and check the results.
 # - **Answer the questions in words**, in the markdown cells marked *Answer*. A sentence or
 #   two each.
+#
+# **AI assistance:** Codex assisted with the analysis code, numerical execution, and draft interpretations; these answers should be reviewed before submission.
 
 # %%
 from importlib.metadata import version
@@ -296,7 +298,7 @@ print(f'Estimated 10,000 runs: {elapsed * 10:.3f} s; 100,000 runs: {elapsed * 10
 task_results.update(timing_seconds=elapsed, first_X=float(X_first), first_T=float(T_first))
 
 # %% [markdown]
-# **Answer:** Both test arrays contain five values and their first pair matches the direct model call (X = 0.9032, T = 377.58 K). The first 1000 rows took 0.1410 s, giving approximate estimates of 1.410 s for 10,000 and 14.105 s for 100,000 runs by multiplying the measured time by 10 and 100; this assumes comparable cost per run and excludes sampling and analysis overhead.
+# **Answer:** Both test arrays contain five values and their first pair matches the direct model call (X = 0.9032, T = 377.58 K). The first 1000 rows took 0.1755 s, giving approximate estimates of 1.755 s for 10,000 and 17.553 s for 100,000 runs by multiplying the measured time by 10 and 100; this assumes comparable cost per run and excludes sampling and analysis overhead.
 
 # %% [markdown]
 # **(b) Local sensitivity.** At the base case, compute the normalised local sensitivity
@@ -510,6 +512,32 @@ task_results.update(fixed_names=fixed_names, agreement_score=float(agreement), r
 # Keep the conversion for Sobol analysis.
 
 # %%
+property_names = ['log10_A', 'Ea', 'dH', 'dS', 'U', 'rho_cp']
+property_problem = {'num_vars': len(property_names), 'names': property_names,
+                    'bounds': [problem['bounds'][problem['names'].index(name)] for name in property_names]}
+property_sample = sobol_sample.sample(property_problem, 1024, calc_second_order=False, seed=2026)
+property_Si = {}
+for coolant in [325.0, 350.0, 373.0]:
+    conversions = []
+    for row in property_sample:
+        inputs = base.copy()
+        inputs['T_cool'] = coolant
+        inputs.update(zip(property_names, row))
+        conversion, _ = cstr_steady_state(**inputs)
+        conversions.append(conversion)
+    property_Si[coolant] = sobol_analyze.analyze(property_problem, np.asarray(conversions),
+                                               calc_second_order=False, seed=2026)
+print(f'{len(property_sample)} rows per coolant; {3*len(property_sample)} model runs total')
+print(f'{"Property":<12} {"ST at 325 K":>14} {"ST at 350 K":>14} {"ST at 373 K":>14}')
+for i, name in enumerate(property_names):
+    print(f'{name:<12}' + ''.join(f" {property_Si[t]['ST'][i]:14.5f}" for t in [325.0, 350.0, 373.0]))
+colder_index = np.flatnonzero(coolant_grid == opt_coolant - 10)[0]
+loss_pp = 100 * (sweep_X[opt_index] - sweep_X[colder_index])
+print(f'At coolant {opt_coolant-10:.0f} K: X={sweep_X[colder_index]:.6f}; loss={loss_pp:.4f} percentage points')
+task_results['property_sobol'] = {str(int(t)): {name: float(property_Si[t]['ST'][i])
+                                 for i, name in enumerate(property_names)} for t in [325.0, 350.0, 373.0]}
+task_results['lower_coolant_X'] = float(sweep_X[colder_index])
+task_results['loss_pp'] = float(loss_pp)
 
 # %% [markdown]
 # **(b)** Which property would you prioritize for measurement with cold coolant? With coolant
@@ -517,7 +545,7 @@ task_results.update(fixed_names=fixed_names, agreement_score=float(agreement), r
 # give the lowest measurement priority across these three settings?
 
 # %% [markdown]
-# **Answer:**
+# **Answer:** At 325 K I would prioritize Ea (ST = 0.640), because the cold reactor is kinetically limited and Arrhenius rate uncertainty strongly affects conversion and ignition. At 373 K I would prioritize dH (ST = 0.602), because faster kinetics bring the reactor closer to equilibrium, making thermodynamic uncertainty more important; rho_cp has the lowest measurement priority across all three settings.
 
 # %% [markdown]
 # **(c)** Would you run the reactor at the coolant temperature that gave the highest conversion
@@ -526,7 +554,7 @@ task_results.update(fixed_names=fixed_names, agreement_score=float(agreement), r
 # the coolant temperature 10 K from that optimum.
 
 # %% [markdown]
-# **Answer:**
+# **Answer:** I would not select the nominal 367 K optimum solely from this sweep: uncertain kinetics and heat-transfer inputs can shift the optimum or the selected steady-state branch, and the steady-state model omits transient stability and possible jacket boiling. Lowering the coolant by 10 K to 357 K gives X = 0.7188 instead of 0.7318, a loss of 1.304 conversion percentage points; that modest nominal penalty provides a reason to compare a cooler setting, but does not by itself establish safe operation.
 
 # %% [markdown]
 # ---
