@@ -5,7 +5,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.5
+#       jupytext_version: 1.19.7
 #   kernelspec:
 #     display_name: Python 3
 #     language: python
@@ -211,9 +211,32 @@ print(f'Base case: X = {X0:.3f}, T = {T0:.1f} K')
 # the conversion rise and then fall?
 
 # %%
+coolant_grid = np.arange(320.0, 401.0, 1.0)
+sweep = np.array([cstr_steady_state(**dict(base, T_cool=t)) for t in coolant_grid])
+sweep_X, sweep_T = sweep.T
+physical = coolant_grid <= 373.0
+opt_index = np.flatnonzero(physical)[np.argmax(sweep_X[physical])]
+opt_coolant = coolant_grid[opt_index]
+print(f'Best admissible coolant: {opt_coolant:.0f} K; X={sweep_X[opt_index]:.6f}; '
+      f'reactor T={sweep_T[opt_index]:.3f} K')
+fig, axes = plt.subplots(2, 1, figsize=(6, 5), sharex=True)
+for ax, values, label in zip(axes, [sweep_X, sweep_T], ['Conversion X', 'Reactor temperature (K)']):
+    ax.plot(coolant_grid, values)
+    ax.axvline(373, color='black', linestyle='--', label='373 K liquid-water limit')
+    ax.axvspan(373, 400, color='tab:orange', alpha=0.15, label='Model extrapolation')
+    ax.set_ylabel(label)
+    ax.grid(alpha=0.2)
+axes[0].scatter(opt_coolant, sweep_X[opt_index], color='tab:red', zorder=3)
+axes[0].legend(fontsize=8)
+axes[-1].set_xlabel('Coolant temperature (K)')
+fig.tight_layout()
+plt.show()
+task_results = {'base_X': float(X0), 'base_T': float(T0),
+                'opt_coolant': float(opt_coolant), 'opt_X': float(sweep_X[opt_index]),
+                'opt_T': float(sweep_T[opt_index])}
 
 # %% [markdown]
-# **Answer:**
+# **Answer:** The base case gives X = 0.7313 and reactor T = 376.07 K; the best coolant temperature on the admissible 1 K grid is 367 K, giving X = 0.7318. Initially warming accelerates the reaction and improves conversion, but at higher temperature the unfavorable equilibrium shift toward A outweighs the kinetic benefit, so conversion falls.
 
 # %% [markdown]
 # **(c)** The available cooling water can be as cold as 320 K. Explain why the upper end of
@@ -222,7 +245,7 @@ print(f'Base case: X = {X0:.3f}, T = {T0:.1f} K')
 # convenient way to express that uncertainty?
 
 # %% [markdown]
-# **Answer:**
+# **Answer:** About 373 K is the atmospheric-pressure boiling limit for the water jacket; above it, the model's single-phase liquid-coolant assumption fails even though the equations still return values. A shift of +0.3 in log10_A multiplies A by 10^0.3 = 1.995 (approximately two), and -0.3 divides it by the same factor, so a log scale conveniently expresses multiplicative uncertainty while keeping A positive.
 
 # %% [markdown]
 # ## Task 2. Running the model on a sample, and local sensitivities
